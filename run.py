@@ -62,6 +62,10 @@ parser.add_argument('--vis_bound', type=int, nargs='+', default=None, help='size
 parser.add_argument('--finetune', type=int, default=0, help='finetune or not')
 parser.add_argument('--finetune_name', type=str, default='Transolver_check', help='name of folders')
 
+## adaln
+parser.add_argument('--material_dim', type=int, default=4, help='material latent dim for AdaLN-Zero')
+parser.add_argument('--cond_dim', type=int, default=0, help='raw condition dimension for material projector')
+
 args = parser.parse_args()
 eval = args.eval
 save_name = args.save_name
@@ -76,6 +80,9 @@ def main():
     elif args.task == 'steady_cond':
         from exp.steady_cond import Exp_Steady
         exp = Exp_Steady(args)
+    elif args.task == 'GeoPT_finetune_AdaLN':
+        from exp.GeoPT_finetune_AdaLN import Exp_Steady_AdaLN
+        exp = Exp_Steady_AdaLN(args, use_adaln=True, material_dim=args.material_dim)
     else:
         raise ValueError('task not supported')
 

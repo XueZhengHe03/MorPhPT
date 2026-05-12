@@ -6,6 +6,7 @@ from layers.Physics_Attention import Physics_Attention_Irregular_Mesh
 from layers.Physics_Attention import Physics_Attention_Structured_Mesh_1D
 from layers.Physics_Attention import Physics_Attention_Structured_Mesh_2D
 from layers.Physics_Attention import Physics_Attention_Structured_Mesh_3D
+from layers.MaterialInjector import AdaLNZeroInjector
 import torch.utils.checkpoint as checkpoint
 
 PHYSICS_ATTENTION = {
@@ -56,7 +57,7 @@ class MLP(nn.Module):
 
 
 class Transolver_block(nn.Module):
-    """Transolver encoder block."""
+    """Transolver encoder block with optional AdaLN-Zero material injection."""
 
     def __init__(
             self,
@@ -69,34 +70,64 @@ class Transolver_block(nn.Module):
             out_dim=1,
             slice_num=32,
             geotype='unstructured',
-            shapelist=None
+            shapelist=None,
+            use_adaln: bool = False,
+            material_dim: int = 4,
     ):
         super().__init__()
         self.last_layer = last_layer
+        self.use_adaln = use_adaln
         self.ln_1 = nn.LayerNorm(hidden_dim)
+
+        if self.use_adaln:
+            self.adaln_1 = AdaLNZeroInjector(material_dim, hidden_dim)
 
         self.Attn = PHYSICS_ATTENTION[geotype](hidden_dim, heads=num_heads, dim_head=hidden_dim // num_heads,
                                                dropout=dropout, slice_num=slice_num, shapelist=shapelist)
         self.ln_2 = nn.LayerNorm(hidden_dim)
         self.mlp = MLP(hidden_dim, hidden_dim * mlp_ratio, hidden_dim, n_layers=0, res=False, act=act)
+
+        if self.use_adaln:
+            self.adaln_2 = AdaLNZeroInjector(material_dim, hidden_dim)
+
         if self.last_layer:
             self.ln_3 = nn.LayerNorm(hidden_dim)
             self.mlp2 = nn.Linear(hidden_dim, out_dim)
+            if self.use_adaln:
+                self.adaln_3 = AdaLNZeroInjector(material_dim, hidden_dim)
 
-    def forward(self, fx):
-        fx = self.Attn(self.ln_1(fx)) + fx
-        fx = self.mlp(self.ln_2(fx)) + fx
+    def forward(self, fx, material_prompt=None):
+        # AdaLN-Zero injection after ln_1
+        x_norm = self.ln_1(fx)
+        if self.use_adaln and material_prompt is not None:
+            scale, shift = self.adaln_1(material_prompt)
+            x_norm = x_norm * (1 + scale) + shift
+        fx = self.Attn(x_norm) + fx
+
+        # AdaLN-Zero injection after ln_2
+        x_norm = self.ln_2(fx)
+        if self.use_adaln and material_prompt is not None:
+            scale, shift = self.adaln_2(material_prompt)
+            x_norm = x_norm * (1 + scale) + shift
+        fx = self.mlp(x_norm) + fx
+
         if self.last_layer:
-            return self.mlp2(self.ln_3(fx))
+            x_norm = self.ln_3(fx)
+            if self.use_adaln and material_prompt is not None:
+                scale, shift = self.adaln_3(material_prompt)
+                x_norm = x_norm * (1 + scale) + shift
+            return self.mlp2(x_norm)
         else:
             return fx
 
 
 class Model(nn.Module):
-    def __init__(self, args):
+    def __init__(self, args, use_adaln: bool = False, material_dim: int = 4):
         super(Model, self).__init__()
         self.__name__ = 'Transolver'
         self.args = args
+        self.use_adaln = use_adaln
+        self.material_dim = material_dim
         ## embedding
         self.preprocess = MLP(args.fun_dim + args.space_dim, args.n_hidden * 2, args.n_hidden,
                               n_layers=0, res=False, act=args.act)
@@ -110,7 +141,9 @@ class Model(nn.Module):
                                                       slice_num=args.slice_num,
                                                       last_layer=(_ == args.n_layers - 1),
                                                       geotype=args.geotype,
-                                                      shapelist=args.shapelist)
+                                                      shapelist=args.shapelist,
+                                                      use_adaln=use_adaln,
+                                                      material_dim=material_dim)
                                      for _ in range(args.n_layers)])
         self.placeholder = nn.Parameter((1 / (args.n_hidden)) * torch.rand(args.n_hidden, dtype=torch.float))
         self.initialize_weights()
@@ -127,7 +160,7 @@ class Model(nn.Module):
             nn.init.constant_(m.bias, 0)
             nn.init.constant_(m.weight, 1.0)
 
-    def structured_geo(self, x, fx):
+    def structured_geo(self, x, fx, material_prompt=None):
         if self.args.unified_pos:
             x = self.pos.repeat(x.shape[0], 1, 1)
         if fx is not None:
@@ -139,12 +172,12 @@ class Model(nn.Module):
 
         for block in self.blocks:
             if self.args.checkpoint:
-                fx = checkpoint.checkpoint(block, fx)
+                fx = checkpoint.checkpoint(block, fx, material_prompt)
             else:
-                fx = block(fx)
+                fx = block(fx, material_prompt)
         return fx
 
-    def unstructured_geo(self, x, fx):
+    def unstructured_geo(self, x, fx, material_prompt=None):
         if fx is not None:
             fx = torch.cat((x, fx), -1)
             fx = self.preprocess(fx)
@@ -154,13 +187,13 @@ class Model(nn.Module):
 
         for block in self.blocks:
             if self.args.checkpoint:
-                fx = checkpoint.checkpoint(block, fx)
+                fx = checkpoint.checkpoint(block, fx, material_prompt)
             else:
-                fx = block(fx)
+                fx = block(fx, material_prompt)
         return fx
 
-    def forward(self, x, fx):
+    def forward(self, x, fx, material_prompt=None):
         if self.args.geotype == 'unstructured':
-            return self.unstructured_geo(x, fx)
+            return self.unstructured_geo(x, fx, material_prompt)
         else:
-            return self.structured_geo(x, fx)
+            return self.structured_geo(x, fx, material_prompt)

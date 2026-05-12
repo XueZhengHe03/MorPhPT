@@ -1,0 +1,27 @@
+python run.py \
+--gpu 0 \
+--data_path ./aircraft_npys \
+--loader AirCraft \
+--task GeoPT_finetune_AdaLN \
+--dynamics craft \
+--geotype unstructured \
+--space_dim 3 \
+--fun_dim 11 \
+--out_dim 6 \
+--normalize 1 \
+--model Transolver \
+--n_hidden 256 \
+--n_heads 8 \
+--n_layers 8 \
+--mlp_ratio 2 \
+--slice_num 32 \
+--ntrain 100 \
+--ntest 50 \
+--batch-size 1 \
+--epochs 200 \
+--eval 0 \
+--save_name craft_transolver_8layers_adaln \
+--finetune 1 \
+--finetune_name GeoPT_8layers \
+--material_dim 4 \
+--cond_dim 3
