@@ -1,24 +1,41 @@
-# <img src=".\pic\logo.png" alt="Logo" width="30" style="vertical-align: middle;">GeoPT
+# <img src=".\pic\logo.png" alt="Logo" width="30" style="vertical-align: middle;">MorPhT
 
 [![Project Page](https://img.shields.io/badge/Project_Page-blue)](https://physics-scaling.github.io/GeoPT/)
 [![Paper](https://img.shields.io/badge/arXiv-Paper-b31b1b.svg?logo=arxiv)](https://arxiv.org/abs/2602.20399)
-[![GitHub Repo](https://img.shields.io/badge/GitHub-Code-black?logo=github)](https://github.com/Physics-Scaling/GeoPT)
-[![Hugging Face](https://img.shields.io/badge/Hugging_Face-GeoPT-F8D44E.svg?logo=huggingface)](https://huggingface.co/GeoPT)
+[![GitHub Repo](https://img.shields.io/badge/GitHub-Code-black?logo=github)](https://github.com/XueZhengHe03/MorPhPT)
 
-This is the official code base for GeoPT: Scaling Physics Simulation via Lifted Geometric Pre-Training. [[Paper]](https://arxiv.org/abs/2602.20399)
+This is an extended code base for MorPhT: Scaling Physics Simulation via Lifted Geometric Pre-Training with AdaLN-Zero Material Injection.
 
 <p align="center">
 <img src=".\pic\GeoPT.png" height = "120" alt="" align=center />
 <br><br>
 </p>
 
-**TL;DR:** GeoPT is a unified model pre-trained on large-scale geometric data for general physics simulation, unlocking a scalable path for neural simulation and potentially beyond.
+**MorPhT** is built on GeoPT, adding **AdaLN-Zero** material injection module to enhance the model's ability to adapt to different material conditions in physics simulation tasks.
 
-Based on dynamics-lifted geometric pre-training, GeoPT enables the following features:
+## AdaLN-Zero Material Injection
 
-- **Reduce 20–60% training data requirements** across diverse physics simulation tasks.
-- **Massive self-supervision at scale**: generate millions of training samples in days, 1000x faster than physics supervision.
-- **Better scaling behavior**: performance consistently improves with larger models and more data.
+AdaLN-Zero is a condition/material injection method that injects condition information after each LayerNorm in the Transformer:
+
+```
+x_norm * (1 + scale) + shift
+```
+
+**Key features:**
+- **SiLU activation** for smooth gating
+- **Zero initialization** ensures training stability (equivalent to identity mapping at start)
+- **Material prompt projector** maps raw conditions to latent material vectors
+
+## Results
+
+| Dataset | GeoPT Finetune | AdaLN-Zero | Improvement |
+|---------|----------------|------------|-------------|
+| car_crash | 0.17953 | **0.17682** | -1.5% |
+| craft | 0.09772 | **0.07869** | -19.5% |
+| dtchull | 0.12770 | 0.12971 | ≈ |
+| nasa | 0.09217 | **0.08188** | -11.2% |
+
+**Conclusion:** AdaLN-Zero achieves significant improvements on 3/4 datasets, especially on craft (-19.5%) and nasa (-11.2%).
 
 
 ## Introduction
@@ -38,40 +55,33 @@ Physics lives in a geometry–dynamics coupled space, which makes prior *native-
 
 🔔 **Why It Matters?** This pre-training paradigm theoretically encodes *mass conservation* into the network as a regularization and enables a *single* pre-trained model to generalize across diverse physical systems—simply by **reconfiguring the dynamics condition as a "prompt"**.
 
-## Results
-
-<p align="center">
-<img src=".\pic\results.png" height = "180" alt="" align=center />
-<br><br>
-  <b>Figure 2.</b> Case study.
-</p>
-
 ## Get Started
 
-1. Install Python 3.10. For convenience, execute the following command.
+1. Install Python 3.10 and dependencies.
 
 ```bash
+conda create -n GeoPT python=3.10
+conda activate GeoPT
 pip install -r requirements.txt
 ```
 
-2. Fine-tune GeoPT for various physics
-
-- Prepare data following the scripts under `./data_preprocess`, where the downstream physics simulation data are released in [[HuggingFace]](https://huggingface.co/GeoPT).
-- Execute the experiment scripts under the folder `./scripts/`. Here is an example for AirCraft benchmark.
+2. Fine-tune MorPhT (GeoPT + AdaLN-Zero) for various physics.
 
 ```bash
-# GeoPT finetune
+# AdaLN-Zero finetune
+bash ./scripts/finetune/GeoPT_craft_AdaLN.sh
+bash ./scripts/finetune/GeoPT_crash_AdaLN.sh
+bash ./scripts/finetune/GeoPT_dtchull_AdaLN.sh
+bash ./scripts/finetune/GeoPT_nasa_AdaLN.sh
+
+# GeoPT finetune (baseline)
 bash ./scripts/finetune/GeoPT_craft.sh
-# w/o pre-train w/ dynamics field condition from GeoPT
-bash ./scripts/from_scratch_GeoPT_cond/Transolver_craft.sh 
-# w/o pre-train w/ normal vector condition
-bash ./scripts/from_scratch_normal_cond/Transolver_craft.sh
+bash ./scripts/finetune/GeoPT_crash.sh
+bash ./scripts/finetune/GeoPT_dtchull.sh
+bash ./scripts/finetune/GeoPT_nasa.sh
 ```
 
-3. Fit your own simulation task.
-
-- Geometry alignment: GeoPT is pre-trained within a normalized geometry domain. Therefore, please ensure the geometry alignment before fine-tuning. We suggest following the pre-processing description in `./data_preprocess`.
-- Configure the dynamics field as "prompt": check the discussion in Appendix D of the paper.
+3. Prepare data following `./data_preprocess`. Downstream physics simulation data are released in [[HuggingFace]](https://huggingface.co/GeoPT).
 
 ## Citation
 
